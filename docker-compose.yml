@@ -54,6 +54,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+    volumes:
+      - localai_documents:/app/data/documents
+
   open-webui:
     image: ghcr.io/open-webui/open-webui:slim
     container_name: localai-open-webui
@@ -71,3 +74,4 @@ services:
 volumes:
   postgres_data:
   open_webui_data:
+  localai_documents:

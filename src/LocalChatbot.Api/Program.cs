@@ -4,6 +4,7 @@ using LocalChatbot.Api.Features.OpenAI.ChatCompletions;
 using LocalChatbot.Api.Features.OpenAI.Models;
 using LocalChatbot.Api.Infrastructure.Ollama;
 using LocalChatbot.Api.Infrastructure.Persistence;
+using LocalChatbot.Api.Infrastructure.Storage;
 using LocalChatbot.Api.Options;
 using Microsoft.EntityFrameworkCore;
 
@@ -46,6 +47,8 @@ builder.Services
              uri.Scheme == Uri.UriSchemeHttps),
         "Ollama BaseUrl must be a valid HTTP or HTTPS URL.")
     .ValidateOnStart();
+
+builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
 
 var app = builder.Build();
 
