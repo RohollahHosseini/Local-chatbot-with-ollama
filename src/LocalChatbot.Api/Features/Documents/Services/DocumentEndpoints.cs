@@ -1,0 +1,255 @@
+﻿using LocalChatbot.Api.Features.Documents.Contracts;
+using LocalChatbot.Api.Features.Documents.Entities;
+using LocalChatbot.Api.Infrastructure.Persistence;
+using LocalChatbot.Api.Infrastructure.Storage;
+using Microsoft.EntityFrameworkCore;
+
+namespace LocalChatbot.Api.Features.Documents.Services;
+
+public static class DocumentEndpoints
+{
+    private const long MaxFileSize = 20 * 1024 * 1024;
+
+    public static IEndpointRouteBuilder MapDocumentEndpoints(
+        this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/documents")
+            .WithTags("Documents");
+
+        group.MapPost("/", UploadAsync)
+            .WithName("UploadDocument")
+            .WithSummary("Upload a PDF document")
+            .Accepts<IFormFile>("multipart/form-data")
+            .Produces<UploadDocumentResponse>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .DisableAntiforgery();
+
+        group.MapGet("/", GetAllAsync)
+            .WithName("GetAllDocuments")
+            .WithSummary("Get all uploaded documents")
+            .Produces<List<DocumentListItemResponse>>(StatusCodes.Status200OK);
+
+        group.MapGet("/{id:guid}", GetByIdAsync)
+       .WithName("GetDocumentById")
+       .WithSummary("Get document details")
+       .Produces<DocumentListItemResponse>()
+       .Produces(StatusCodes.Status404NotFound);
+
+        group.MapGet("/{id:guid}/download", DownloadAsync)
+            .WithName("DownloadDocument")
+            .WithSummary("Download a PDF document")
+            .Produces(StatusCodes.Status404NotFound);
+
+        group.MapDelete("/{id:guid}", DeleteAsync)
+            .WithName("DeleteDocument")
+            .WithSummary("Delete a document")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status404NotFound);
+
+        return app;
+    }
+
+    private static async Task<IResult> UploadAsync(
+        IFormFile? file,
+        AppDbContext dbContext,
+        IFileStorage fileStorage,
+        CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length == 0)
+        {
+            return Results.BadRequest(new
+            {
+                message = "Please select a PDF file."
+            });
+        }
+
+        if (file.Length > MaxFileSize)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status413PayloadTooLarge,
+                title: "File is too large.",
+                detail: "Maximum allowed file size is 20 MB.");
+        }
+
+        var extension = Path.GetExtension(file.FileName);
+
+        if (!string.Equals(
+                extension,
+                ".pdf",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.BadRequest(new
+            {
+                message = "Only PDF files are allowed."
+            });
+        }
+
+        // Verify the actual PDF signature.
+        await using var inputStream = file.OpenReadStream();
+
+        var header = new byte[5];
+
+        var bytesRead = await inputStream.ReadAsync(
+            header.AsMemory(),
+            cancellationToken);
+
+        if (bytesRead != 5 ||
+            !header.AsSpan().SequenceEqual("%PDF-"u8))
+        {
+            return Results.BadRequest(new
+            {
+                message = "The uploaded file is not a valid PDF."
+            });
+        }
+
+        // Reset stream position before saving.
+        inputStream.Position = 0;
+
+        string? storagePath = null;
+
+        try
+        {
+            storagePath = await fileStorage.SaveAsync(
+                inputStream,
+                file.FileName,
+                cancellationToken);
+
+            var document = Document.Create(
+                file.FileName,
+                Path.GetFileName(storagePath),
+                "application/pdf",
+                file.Length,
+                storagePath);
+
+            dbContext.Documents.Add(document);
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            var response = new UploadDocumentResponse(
+                document.Id,
+                document.FileName,
+                document.ContentType,
+                document.SizeInBytes,
+                document.CreatedAt);
+
+            return Results.Created(
+                $"/api/documents/{document.Id}",
+                response);
+        }
+        catch
+        {
+            if (!string.IsNullOrWhiteSpace(storagePath))
+            {
+                try
+                {
+                    await fileStorage.DeleteAsync(
+                        storagePath,
+                        CancellationToken.None);
+                }
+                catch
+                {
+                    // Preserve the original exception.
+                    // Storage cleanup can be handled separately.
+                }
+            }
+
+            throw;
+        }
+    }
+
+    private static async Task<IResult> GetAllAsync(
+    AppDbContext dbContext,
+    CancellationToken cancellationToken)
+    {
+        var documents = await dbContext.Documents
+            .AsNoTracking()
+            .OrderByDescending(x => x.CreatedAt)
+            .Select(x => new DocumentListItemResponse(
+                x.Id,
+                x.FileName,
+                x.ContentType,
+                x.SizeInBytes,
+                x.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        return Results.Ok(documents);
+    }
+
+    private static async Task<IResult> GetByIdAsync(
+    Guid id,
+    AppDbContext dbContext,
+    CancellationToken cancellationToken)
+    {
+        var document = await dbContext.Documents
+            .AsNoTracking()
+            .Where(x => x.Id == id)
+            .Select(x => new DocumentListItemResponse(
+                x.Id,
+                x.FileName,
+                x.ContentType,
+                x.SizeInBytes,
+                x.CreatedAt))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return document is null
+            ? Results.NotFound()
+            : Results.Ok(document);
+    }
+
+    private static async Task<IResult> DownloadAsync(
+    Guid id,
+    AppDbContext dbContext,
+    IFileStorage fileStorage,
+    CancellationToken cancellationToken)
+    {
+        var document = await dbContext.Documents
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.Id == id,
+                cancellationToken);
+
+        if (document is null)
+            return Results.NotFound();
+
+        var fileStream = await fileStorage.GetAsync(
+            document.StoragePath,
+            cancellationToken);
+
+        if (fileStream is null)
+            return Results.NotFound();
+
+        return Results.File(
+            fileStream,
+            document.ContentType,
+            document.FileName,
+            enableRangeProcessing: true);
+    }
+
+
+    private static async Task<IResult> DeleteAsync(
+    Guid id,
+    AppDbContext dbContext,
+    IFileStorage fileStorage,
+    CancellationToken cancellationToken)
+    {
+        var document = await dbContext.Documents
+            .FirstOrDefaultAsync(
+                x => x.Id == id,
+                cancellationToken);
+
+        if (document is null)
+            return Results.NotFound();
+
+        await fileStorage.DeleteAsync(
+            document.StoragePath,
+            cancellationToken);
+
+        dbContext.Documents.Remove(document);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return Results.NoContent();
+    }
+
+}

@@ -41,3 +41,10 @@ WORKDIR /app
 COPY --from=publish /app/publish .
 
 ENTRYPOINT ["dotnet", "LocalChatbot.Api.dll"]
+
+WORKDIR /app
+
+RUN mkdir -p /app/data/documents \
+    && chown -R 1654:1654 /app/data
+
+USER app

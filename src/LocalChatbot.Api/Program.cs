@@ -1,11 +1,13 @@
 using LocalChatbot.Api.Features.Chat;
 using LocalChatbot.Api.Features.Conversations;
+using LocalChatbot.Api.Features.Documents.Services;
 using LocalChatbot.Api.Features.OpenAI.ChatCompletions;
 using LocalChatbot.Api.Features.OpenAI.Models;
 using LocalChatbot.Api.Infrastructure.Ollama;
 using LocalChatbot.Api.Infrastructure.Persistence;
 using LocalChatbot.Api.Infrastructure.Storage;
 using LocalChatbot.Api.Options;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -49,6 +51,12 @@ builder.Services
     .ValidateOnStart();
 
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = 20 * 1024 * 1024;
+});
+
+builder.Services.AddAntiforgery();
 
 var app = builder.Build();
 
@@ -65,10 +73,12 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.UseAuthorization();
+app.UseAntiforgery();
 
 app.MapControllers();
 app.MapModelEndpoints();
 app.MapChatCompletionEndpoints();
+app.MapDocumentEndpoints();
 
 app.MapConversationEndpoints();
 
