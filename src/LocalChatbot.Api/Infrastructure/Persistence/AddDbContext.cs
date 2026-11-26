@@ -1,4 +1,5 @@
 ﻿using LocalChatbot.Api.Features.Conversations.Models;
+using LocalChatbot.Api.Features.Documents.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace LocalChatbot.Api.Infrastructure.Persistence;
@@ -9,10 +10,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Conversation> Conversations => Set<Conversation>();
 
     public DbSet<Message> Messages => Set<Message>();
+    public DbSet<Document> Documents => Set<Document>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.ApplyConfiguration(new DocumentConfiguration());
 
         modelBuilder.Entity<Conversation>(entity =>
         {
