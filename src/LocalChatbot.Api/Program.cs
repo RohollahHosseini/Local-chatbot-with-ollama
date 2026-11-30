@@ -62,6 +62,13 @@ builder.Services.AddSingleton<
     IPdfTextExtractor,
     PdfPigTextExtractor>();
 
+builder.Services.AddSingleton<
+    ITextNormalizer,
+    DocumentTextNormalizer>();
+
+builder.Services.AddSingleton<
+    ITextChunker,
+    TextChunker>();
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

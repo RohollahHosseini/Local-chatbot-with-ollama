@@ -48,10 +48,16 @@ public static class DocumentEndpoints
             .Produces(StatusCodes.Status404NotFound);
 
         group.MapGet("/{id:guid}/extract", ExtractTextAsync)
-    .WithName("ExtractDocumentText")
-    .WithSummary("Extract text from a PDF document")
-    .Produces<PdfTextExtractionResult>(StatusCodes.Status200OK)
-    .Produces(StatusCodes.Status404NotFound);
+            .WithName("ExtractDocumentText")
+            .WithSummary("Extract text from a PDF document")
+            .Produces<PdfTextExtractionResult>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound);
+
+        group.MapGet("/{id:guid}/chunks/preview", PreviewChunksAsync)
+            .WithName("PreviewDocumentChunks")
+            .WithSummary("Preview normalized document chunks")
+            .Produces<DocumentChunksPreviewResponse>()
+            .Produces(StatusCodes.Status404NotFound);
 
         return app;
     }
@@ -287,6 +293,56 @@ public static class DocumentEndpoints
             var result = pdfTextExtractor.Extract(pdfStream);
 
             return Results.Ok(result);
+        }
+    }
+
+    private static async Task<IResult> PreviewChunksAsync(
+    Guid id,
+    AppDbContext dbContext,
+    IFileStorage fileStorage,
+    IPdfTextExtractor pdfTextExtractor,
+    ITextNormalizer textNormalizer,
+    ITextChunker textChunker,
+    CancellationToken cancellationToken)
+    {
+        var document = await dbContext.Documents
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.Id == id,
+                cancellationToken);
+
+        if (document is null)
+            return Results.NotFound();
+
+        var pdfStream = await fileStorage.GetAsync(
+            document.StoragePath,
+            cancellationToken);
+
+        if (pdfStream is null)
+            return Results.NotFound();
+
+        await using (pdfStream)
+        {
+            var extractionResult = pdfTextExtractor.Extract(pdfStream);
+
+            var chunks = extractionResult.Pages
+                .SelectMany(page =>
+                {
+                    var normalizedText = textNormalizer.Normalize(
+                        page.Text);
+
+                    return textChunker.Chunk(
+                        page.PageNumber,
+                        normalizedText);
+                })
+                .ToList();
+
+            var response = new DocumentChunksPreviewResponse(
+                extractionResult.PageCount,
+                chunks.Count,
+                chunks);
+
+            return Results.Ok(response);
         }
     }
 
