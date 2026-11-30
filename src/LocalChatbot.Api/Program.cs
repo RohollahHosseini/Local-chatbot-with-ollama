@@ -58,6 +58,10 @@ builder.Services.Configure<FormOptions>(options =>
 
 builder.Services.AddAntiforgery();
 
+builder.Services.AddSingleton<
+    IPdfTextExtractor,
+    PdfPigTextExtractor>();
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

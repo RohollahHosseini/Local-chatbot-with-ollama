@@ -47,6 +47,12 @@ public static class DocumentEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .Produces(StatusCodes.Status404NotFound);
 
+        group.MapGet("/{id:guid}/extract", ExtractTextAsync)
+    .WithName("ExtractDocumentText")
+    .WithSummary("Extract text from a PDF document")
+    .Produces<PdfTextExtractionResult>(StatusCodes.Status200OK)
+    .Produces(StatusCodes.Status404NotFound);
+
         return app;
     }
 
@@ -250,6 +256,38 @@ public static class DocumentEndpoints
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Results.NoContent();
+    }
+
+
+    private static async Task<IResult> ExtractTextAsync(
+    Guid id,
+    AppDbContext dbContext,
+    IFileStorage fileStorage,
+    IPdfTextExtractor pdfTextExtractor,
+    CancellationToken cancellationToken)
+    {
+        var document = await dbContext.Documents
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.Id == id,
+                cancellationToken);
+
+        if (document is null)
+            return Results.NotFound();
+
+        var pdfStream = await fileStorage.GetAsync(
+            document.StoragePath,
+            cancellationToken);
+
+        if (pdfStream is null)
+            return Results.NotFound();
+
+        await using (pdfStream)
+        {
+            var result = pdfTextExtractor.Extract(pdfStream);
+
+            return Results.Ok(result);
+        }
     }
 
 }
