@@ -22,7 +22,9 @@ builder.Services.AddOpenApi();
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
     options.UseNpgsql(
-        builder.Configuration.GetConnectionString("DefaultConnection"));
+        builder.Configuration.GetConnectionString("DefaultConnection"),
+        npgsqlOptions => npgsqlOptions.UseVector());
+
 });
 
 
@@ -84,7 +86,7 @@ builder.Services.AddSingleton<
     TextChunker>();
 
 builder.Services.AddScoped<DocumentEmbeddingService>();
-
+builder.Services.AddScoped<DocumentChunkPersistenceService>();
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

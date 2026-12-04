@@ -362,6 +362,7 @@ public static class DocumentEndpoints
     ITextNormalizer textNormalizer,
     ITextChunker textChunker,
     DocumentEmbeddingService embeddingService,
+DocumentChunkPersistenceService persistenceService,
     CancellationToken cancellationToken)
     {
         var document = await dbContext.Documents
@@ -383,19 +384,15 @@ public static class DocumentEndpoints
             var extractionResult = pdfTextExtractor.Extract(pdfStream);
 
             var chunks = extractionResult.Pages
-                .SelectMany(page =>
-                {
-                    var normalizedText = textNormalizer.Normalize(page.Text);
+            .SelectMany(page =>
+            {
+                var normalizedText = textNormalizer.Normalize(page.Text);
 
-                    return textChunker.Chunk(
-                        page.PageNumber,
-                        normalizedText);
-                })
-                .Select((chunk, index) => chunk with
-                {
-                    ChunkIndex = index
-                })
-                .ToList();
+                return textChunker.Chunk(
+                    page.PageNumber,
+                    normalizedText);
+            })
+            .ToList();
 
             if (chunks.Count == 0)
             {
@@ -407,6 +404,11 @@ public static class DocumentEndpoints
                 .GenerateEmbeddingsAsync(
                     chunks,
                     cancellationToken);
+
+            await persistenceService.ReplaceAsync(
+                                                    id,
+                                                    embeddedChunks,
+                                                    cancellationToken);
 
             var dimensions = embeddedChunks[0].Embedding.Length;
 

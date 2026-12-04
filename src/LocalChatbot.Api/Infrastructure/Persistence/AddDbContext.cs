@@ -11,11 +11,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<Document> Documents => Set<Document>();
+    public DbSet<DocumentChunk> DocumentChunks
+    => Set<DocumentChunk>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.HasPostgresExtension("vector");
         modelBuilder.ApplyConfiguration(new DocumentConfiguration());
+        modelBuilder.ApplyConfiguration(new DocumentChunkConfiguration());
 
         modelBuilder.Entity<Conversation>(entity =>
         {
