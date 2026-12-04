@@ -87,6 +87,7 @@ builder.Services.AddSingleton<
 
 builder.Services.AddScoped<DocumentEmbeddingService>();
 builder.Services.AddScoped<DocumentChunkPersistenceService>();
+builder.Services.AddScoped<DocumentSemanticSearchService>();
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

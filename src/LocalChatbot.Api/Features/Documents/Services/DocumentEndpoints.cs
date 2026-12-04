@@ -65,7 +65,11 @@ public static class DocumentEndpoints
     .Produces<DocumentEmbeddingProcessResponse>()
     .Produces(StatusCodes.Status404NotFound);
 
-
+        group.MapPost("/search", SearchAsync)
+    .WithName("SearchDocuments")
+    .WithSummary("Search documents using semantic similarity")
+    .Produces(StatusCodes.Status200OK)
+    .Produces(StatusCodes.Status400BadRequest);
 
         return app;
     }
@@ -433,5 +437,26 @@ DocumentChunkPersistenceService persistenceService,
             return Results.Ok(response);
         }
     }
+    private static async Task<IResult> SearchAsync(
+    DocumentSemanticSearchRequest request,
+    DocumentSemanticSearchService searchService,
+    CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Query))
+            return Results.BadRequest("Query cannot be empty.");
 
+        if (request.TopK is < 1 or > 20)
+            return Results.BadRequest("TopK must be between 1 and 20.");
+
+        var results = await searchService.SearchAsync(
+            request.Query,
+            request.TopK,
+            cancellationToken);
+
+        return Results.Ok(new
+        {
+            request.Query,
+            Results = results
+        });
+    }
 }
