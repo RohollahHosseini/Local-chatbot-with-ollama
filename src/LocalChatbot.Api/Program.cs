@@ -9,6 +9,7 @@ using LocalChatbot.Api.Infrastructure.Storage;
 using LocalChatbot.Api.Options;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -50,6 +51,18 @@ builder.Services
         "Ollama BaseUrl must be a valid HTTP or HTTPS URL.")
     .ValidateOnStart();
 
+builder.Services.AddHttpClient<OllamaEmbeddingClient>(
+    (serviceProvider, client) =>
+    {
+        var options = serviceProvider
+            .GetRequiredService<IOptions<OllamaOptions>>()
+            .Value;
+
+        client.BaseAddress = new Uri(options.BaseUrl);
+        client.Timeout = TimeSpan.FromSeconds(
+            options.TimeoutSeconds);
+    });
+
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
 builder.Services.Configure<FormOptions>(options =>
 {
@@ -69,6 +82,9 @@ builder.Services.AddSingleton<
 builder.Services.AddSingleton<
     ITextChunker,
     TextChunker>();
+
+builder.Services.AddScoped<DocumentEmbeddingService>();
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

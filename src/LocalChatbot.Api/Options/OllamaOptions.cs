@@ -13,6 +13,9 @@ namespace LocalChatbot.Api.Options
         [Required]
         public string ChatModel { get; init; } = "qwen3:4b";
 
+        [Required]
+        public string EmbeddingModel { get; init; } = "nomic-embed-text";
+
         [Range(1, 600)]
         public int TimeoutSeconds { get; init; } = 120;
     }

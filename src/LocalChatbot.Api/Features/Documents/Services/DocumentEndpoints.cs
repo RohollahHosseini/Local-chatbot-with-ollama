@@ -59,6 +59,14 @@ public static class DocumentEndpoints
             .Produces<DocumentChunksPreviewResponse>()
             .Produces(StatusCodes.Status404NotFound);
 
+        group.MapPost("/{id:guid}/process-embeddings", ProcessEmbeddingsAsync)
+    .WithName("ProcessDocumentEmbeddings")
+    .WithSummary("Generate embeddings for document chunks")
+    .Produces<DocumentEmbeddingProcessResponse>()
+    .Produces(StatusCodes.Status404NotFound);
+
+
+
         return app;
     }
 
@@ -341,6 +349,84 @@ public static class DocumentEndpoints
                 extractionResult.PageCount,
                 chunks.Count,
                 chunks);
+
+            return Results.Ok(response);
+        }
+    }
+
+    private static async Task<IResult> ProcessEmbeddingsAsync(
+    Guid id,
+    AppDbContext dbContext,
+    IFileStorage fileStorage,
+    IPdfTextExtractor pdfTextExtractor,
+    ITextNormalizer textNormalizer,
+    ITextChunker textChunker,
+    DocumentEmbeddingService embeddingService,
+    CancellationToken cancellationToken)
+    {
+        var document = await dbContext.Documents
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+        if (document is null)
+            return Results.NotFound();
+
+        var pdfStream = await fileStorage.GetAsync(
+            document.StoragePath,
+            cancellationToken);
+
+        if (pdfStream is null)
+            return Results.NotFound();
+
+        await using (pdfStream)
+        {
+            var extractionResult = pdfTextExtractor.Extract(pdfStream);
+
+            var chunks = extractionResult.Pages
+                .SelectMany(page =>
+                {
+                    var normalizedText = textNormalizer.Normalize(page.Text);
+
+                    return textChunker.Chunk(
+                        page.PageNumber,
+                        normalizedText);
+                })
+                .Select((chunk, index) => chunk with
+                {
+                    ChunkIndex = index
+                })
+                .ToList();
+
+            if (chunks.Count == 0)
+            {
+                return Results.BadRequest(
+                    "No text chunks were generated from the document.");
+            }
+
+            var embeddedChunks = await embeddingService
+                .GenerateEmbeddingsAsync(
+                    chunks,
+                    cancellationToken);
+
+            var dimensions = embeddedChunks[0].Embedding.Length;
+
+            var response = new DocumentEmbeddingProcessResponse(
+                PageCount: extractionResult.PageCount,
+                ChunkCount: chunks.Count,
+                ProcessedChunkCount: embeddedChunks.Count,
+                EmbeddingDimensions: dimensions,
+                AllChunksProcessed: chunks.Count == embeddedChunks.Count,
+                AllDimensionsMatch: embeddedChunks.All(
+                    x => x.Embedding.Length == dimensions),
+                Chunks: embeddedChunks.Select(x =>
+                    new EmbeddedChunkPreview(
+                        PageNumber: x.PageNumber,
+                        ChunkIndex: x.ChunkIndex,
+                        TextLength: x.Text.Length,
+                        EmbeddingDimensions: x.Embedding.Length,
+                        EmbeddingPreview: x.Embedding.Take(10).ToArray()
+                    )).ToList()
+            );
 
             return Results.Ok(response);
         }
